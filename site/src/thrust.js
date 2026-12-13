@@ -42,7 +42,7 @@ function smokeTexture(size = 256) {
 }
 
 export function createThrust(scene, anchor, { mobile = false } = {}) {
-  const MAX = mobile ? 650 : 1400;
+  const MAX = mobile ? 320 : 580;
   const nozzlesLocal = [new THREE.Vector3(2.12, 0.3, 0.42), new THREE.Vector3(2.12, 0.3, -0.42)];
   const nozzles = nozzlesLocal.map(() => new THREE.Vector3());
 
@@ -73,11 +73,12 @@ export function createThrust(scene, anchor, { mobile = false } = {}) {
         vec4 mv = viewMatrix * vec4(iPos, 1.0);
         float c = cos(iRot), s = sin(iRot);
         vec2 p = mat2(c, -s, s, c) * position.xy;
-        mv.xy += p * iSize;
+        // Spread floor mist sideways and feather it out before it reaches the lens.
+        mv.xy += p * iSize * vec2(1.0, mix(0.46, 1.0, iHeat));
         gl_Position = projectionMatrix * mv;
         vUv = uv;
         // fade particles that get too close to the lens
-        vAlpha = iAlpha * smoothstep(0.4, 1.8, -mv.z);
+        vAlpha = iAlpha * smoothstep(2.0, 4.5, -mv.z);
         vHeat = iHeat;
         vH = iPos.y;
       }`,
@@ -120,7 +121,7 @@ export function createThrust(scene, anchor, { mobile = false } = {}) {
     V[i * 3 + 1] = -(6.5 + Math.random() * 2.5) * (0.6 + 0.4 * power);
     V[i * 3 + 2] = (Math.random() - 0.5) * spread;
     age[i] = 0;
-    life[i] = 2.6 + Math.random() * 1.8;
+    life[i] = 1.1 + Math.random() * .65;
     size[i] = 0.07 + Math.random() * 0.05;
     grow[i] = 0.9;
     rot[i] = Math.random() * Math.PI * 2;
@@ -136,7 +137,7 @@ export function createThrust(scene, anchor, { mobile = false } = {}) {
       void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix*normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `uniform float uI; uniform float uT; varying vec2 vUv; varying vec3 vN; varying vec3 vV;
       void main(){
-        float along = vUv.y;                     // 1 at nozzle, 0 at tip
+        float along = clamp(vUv.y, 0.0, 1.0);                     // 1 at nozzle, 0 at tip
         float edge = pow(abs(dot(vN, vV)), 1.5);
         float diamonds = 0.75 + 0.25 * sin(along * 38.0 - uT * 40.0);
         float a = uI * edge * pow(along, 1.6) * diamonds;
@@ -173,20 +174,25 @@ export function createThrust(scene, anchor, { mobile = false } = {}) {
   const tmp = new THREE.Vector3();
 
   return {
-    // power 0..1 from the scroll timeline
+    reset() {
+      life.fill(-1);
+      cursor = 0;
+      emitAcc = 0;
+    },
+    // power 0..1 from the playback timeline
     update(dt, time, power) {
       anchor.updateWorldMatrix(true, false);
       nozzlesLocal.forEach((l, i) => nozzles[i].copy(l).applyMatrix4(anchor.matrixWorld));
 
       // emission
-      const rate = power * (mobile ? 300 : 620);
+      const rate = power * (mobile ? 170 : 310);
       emitAcc += rate * dt;
       while (emitAcc >= 1) { emitAcc -= 1; spawn((Math.random() * 2) | 0, power); }
 
       let n = 0;
       for (let i = 0; i < MAX; i++) {
         if (life[i] < 0) continue;
-        age[i] += dt;
+        age[i] += dt * (power > .01 ? 1 : 3.5);
         if (age[i] >= life[i]) { life[i] = -1; continue; }
         const k = i * 3;
         if (kind[i] === 0) {
@@ -198,13 +204,13 @@ export function createThrust(scene, anchor, { mobile = false } = {}) {
           if (P[k + 1] <= 0.05) {
             // impact: convert vertical momentum into an outward rolling billow
             kind[i] = 1;
-            const sp = Math.abs(V[k + 1]) * (0.35 + Math.random() * 0.4);
+            const sp = Math.abs(V[k + 1]) * (0.19 + Math.random() * 0.24);
             const ang = Math.random() * Math.PI * 2;
             V[k] = Math.cos(ang) * sp + 0.6;   // bias rearward
-            V[k + 1] = 0.1 + Math.random() * 0.35;
+            V[k + 1] = 0.045 + Math.random() * 0.11;
             V[k + 2] = Math.sin(ang) * sp;
             P[k + 1] = 0.05;
-            grow[i] = 0.8 + Math.random() * 0.8;
+            grow[i] = 0.55 + Math.random() * 0.45;
             age[i] = Math.min(age[i], 0.2);
           }
         } else {
@@ -220,7 +226,7 @@ export function createThrust(scene, anchor, { mobile = false } = {}) {
         const t = age[i] / life[i];
         const fadeIn = Math.min(1, age[i] / 0.08);
         const fadeOut = 1 - t * t;
-        const alpha = kind[i] === 0 ? 0.5 * fadeIn : 0.32 * fadeOut * (0.7 + 0.3 * seed[i]);
+        const alpha = kind[i] === 0 ? 0.5 * fadeIn : 0.085 * fadeOut * (0.7 + 0.3 * seed[i]);
 
         aPos.array[n * 3] = P[k]; aPos.array[n * 3 + 1] = P[k + 1]; aPos.array[n * 3 + 2] = P[k + 2];
         aSize.array[n] = size[i];

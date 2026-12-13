@@ -1,40 +1,41 @@
 # Roadster
 
-A scroll-driven Roadster experience built from real-time 3D, film and studio photography.
+A fan-built interactive design study. Unaffiliated with Tesla, Inc. The original photography, films, brand marks and vehicle data belong to their respective owners. The three alpine views are AI-generated concept images based on the provided studio references. The interactive finishes are illustrative.
 
-## Run it
+## Run locally
 
-```bash
+```sh
 cd site
-npm install
+npm ci
 npm run dev
 ```
 
-Build for production with `npm run build` (output in `site/dist`).
+Use `npm run build` for the static production site in `site/dist` and `npm run preview` to check that build. Serve at the domain root so absolute asset URLs resolve.
 
-## Stack
+## Experience
 
-Vite, Three.js, GSAP ScrollTrigger and Lenis. Type is Geist and Geist Mono.
+- Switch the exterior angle with the thumbnails, arrow buttons or a swipe. Watch the full film from the opening view or the film chapter.
+- Play, pause or scrub the 18-second performance sequence. Jump to Doors, Rear wing or Thrust to inspect a still pose. Left and right arrows on the timeline step one second at a time. Select an aerodynamic mode to seek to the corresponding shot.
+- Explore material details, then use 3D Studio to change the paint, drag to orbit, zoom, choose a camera or move the X-ray slider. Focus the model and use the arrow keys to orbit.
+- Browse two sets of gallery photographs. Open a photo to enlarge it. Arrow keys navigate while the viewer is open and Escape closes it.
+- Reservations go to Tesla's own Roadster page. This site does not take orders or collect details.
 
-## What's where
+## Project files
 
 | Path | Contents |
 | --- | --- |
-| `site/index.html` | Page structure, all sections |
-| `site/src/stage.js` | Single WebGL renderer with three scenes: hero (animated GLB), structure x-ray (rigged GLB), inspect (studio GLB with the Blender cameras) |
-| `site/src/thrust.js` | Cold gas thruster vapor: twin jets that hit the floor and roll out as ground billows |
-| `site/src/main.js` | Scroll choreography, film, aero modes, studio flipbook, ending |
-| `site/src/style.css` | Design tokens and layout |
-| `site/public/models` | Draco-compressed GLBs exported from the three `.blend` files |
-| `site/public/video` | 1080p web encodes of the source films |
-| `site/public/img` | WebP gallery and section imagery |
-| `*.blend`, `*.mp4`, `*.zip` | Raw sources (Git LFS) |
+| `site/index.html` | Page structure, navigation, SVG lettering and media viewer |
+| `site/src/style.css` | Responsive layouts and locally hosted Manrope type |
+| `site/src/main.js` | GSAP ScrollTrigger, gallery, video controls and deferred scene loading |
+| `site/src/stage.js` | Shared Three.js renderer, materials, studio lighting, presets and X-ray shader |
+| `site/src/thrust.js` | Instanced vapour simulation |
+| `site/scripts/refine.mjs` | Vehicle geometry generation and Draco compression |
+| `site/public/models/refined` | Runtime GLBs for the studio, performance animation and X-ray |
+| `site/public/models` | Original compressed GLB inputs |
+| `site/public/video`, `site/public/img` | Local H.264 films and web images |
 
-## Asset pipeline
+## Models
 
-1. Each `.blend` is exported to GLB from Blender 5.1 (modifiers applied, studio floor, FX and lights removed; the animated file exports its baked rig animation, the studio file keeps its 12 cameras).
-2. GLBs are compressed with `gltf-transform optimize --compress draco --palette false`.
-3. Films are re-encoded to 1080p H.264 (`_transcode.sh`). The aero film is cropped above its burned-in captions.
-4. Images are converted to WebP at 2400 px plus a 1000 px variant.
+Run `npm run models` from `site` to regenerate the three refined GLBs from the supplied exports. This is optional because the outputs are included. The script adds shared wheel faces, machined inserts, centre caps, wheel liners, a splitter and side skirts. The wheel parts follow the suspension rigs and the lower panels are attached to the sprung chassis. The static studio export uses fixed wheel transforms. The script reads the exports back to check the new wheel nodes and camera and animation counts.
 
-Fan-built concept. Not affiliated with Tesla, Inc.
+The studio uses WebGL 2 and local Draco decoders. Still photography is available if WebGL is unavailable. Reduced motion starts the animation paused and disables autoplay. The original Blender, video and ZIP sources at the project root may require Git LFS and are not needed to run the site.

@@ -1,347 +1,491 @@
-import './style.css';
-import 'lenis/dist/lenis.css';
-import Lenis from 'lenis';
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { createStage } from './stage.js';
 
 gsap.registerPlugin(ScrollTrigger);
-document.body.classList.add('is-loading');
-if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
-scrollTo(0, 0);
-
-const $ = (s, el = document) => el.querySelector(s);
-const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const $ = (selector, root = document) => root.querySelector(selector);
+const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const clamp01 = (v) => Math.min(1, Math.max(0, v));
+const pad = n => String(n).padStart(2, '0');
 
-/* ---------------- smooth scroll ---------------- */
-const lenis = new Lenis({ lerp: 0.085, wheelMultiplier: 0.9 });
-lenis.stop();
-lenis.on('scroll', ScrollTrigger.update);
-gsap.ticker.add((t) => lenis.raf(t * 1000));
-gsap.ticker.lagSmoothing(0);
-if (import.meta.env.DEV) window.__lenis = lenis;
-
-$$('a[href^="#"]').forEach((a) =>
-  a.addEventListener('click', (e) => {
-    const id = a.getAttribute('href');
-    const el = id === '#top' ? 0 : $(id);
-    if (el === null) return;
-    e.preventDefault();
-    closeMenu();
-    lenis.scrollTo(el, { duration: 1.8 });
-  })
-);
-
-/* ---------------- nav ---------------- */
-const nav = $('#nav');
-let lastY = 0;
-lenis.on('scroll', ({ scroll }) => {
-  nav.classList.toggle('is-solid', scroll > 40);
-  nav.classList.toggle('is-hidden', scroll > lastY && scroll > 300 && !menu.classList.contains('is-open'));
-  lastY = scroll;
-});
-const menu = $('#menu');
-const menuBtn = $('#menuBtn');
-function closeMenu() {
-  menu.classList.remove('is-open');
-  menu.setAttribute('aria-hidden', 'true');
-  menuBtn.setAttribute('aria-expanded', 'false');
+const header = $('#header');
+const toggle = $('.hamburger');
+function setMenu(open) {
+  header.classList.toggle('open', open);
+  toggle.setAttribute('aria-expanded', open);
+  if (open) ($('#nav a[aria-current]') || $('#nav a')).focus({preventScroll:true});
 }
-menuBtn.addEventListener('click', () => {
-  const open = !menu.classList.contains('is-open');
-  menu.classList.toggle('is-open', open);
-  menu.setAttribute('aria-hidden', String(!open));
-  menuBtn.setAttribute('aria-expanded', String(open));
-  $$('.menu__card').forEach((c, i) => (c.style.transitionDelay = open ? `${0.08 + i * 0.05}s` : '0s'));
+toggle.onclick = () => setMenu(!header.classList.contains('open'));
+document.addEventListener('click', e => {
+  if (!toggle.contains(e.target)) setMenu(false);
 });
-addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeMenu(); closeFilm(); } });
-
-$$('.nav__links a').forEach((a) => {
-  const sec = $(a.getAttribute('href'));
-  ScrollTrigger.create({ trigger: sec, start: 'top 50%', end: 'bottom 50%', onToggle: (s) => a.classList.toggle('is-active', s.isActive) });
-});
-
-/* ---------------- 3D stage ---------------- */
-const stage = createStage($('#stage'));
-const pctEl = $('#loaderPct');
-const fill = $('.loader__logo-fill');
-let shown = 0;
-function setLoad(p) {
-  shown = Math.max(shown, p);
-  pctEl.textContent = String(Math.round(shown * 100)).padStart(3, '0');
-  fill.style.clipPath = `inset(0 ${100 - shown * 100}% 0 0)`;
-}
-
-const sceneSections = $$('.scene3d');
-const stageCanvas = $('#stage');
-// Which 3D scene owns the canvas, and how visible it is. Each 3D section fades
-// the canvas to black at its edges, so scene swaps always happen in darkness.
-function pickScene() {
-  let best = null, bestA = 0, bestEl = null;
-  const h = innerHeight;
-  sceneSections.forEach((s) => {
-    const r = s.getBoundingClientRect();
-    const a = Math.max(0, Math.min(r.bottom, h) - Math.max(r.top, 0));
-    if (a > bestA) { bestA = a; best = s.dataset.scene; bestEl = s; }
-  });
-  stage.setActive(bestA > 2 ? best : null);
-  if (!bestEl) return;
-  const r = bestEl.getBoundingClientRect();
-  const isFirst = bestEl.id === 'hero';
-  const enter = isFirst ? 1 : clamp01((h * 0.65 - r.top) / (h * 0.55));
-  const leave = clamp01((r.bottom - h * 0.35) / (h * 0.55));
-  const v = Math.min(enter, leave);
-  stageCanvas.style.opacity = (v * v * (3 - 2 * v)).toFixed(3);
-}
-lenis.on('scroll', pickScene);
-addEventListener('resize', pickScene);
-
-stage
-  .loadHero((p) => setLoad(p * 0.96))
-  .then((hero) => {
-    setLoad(1);
-    stage.start();
-    pickScene();
-    intro(hero);
-    // lazy load the other two models once the hero is up
-    stage.loadXray().then(pickScene);
-    stage.loadInspect($('#inspect')).then(setupInspect);
-  })
-  .catch((err) => {
-    console.error(err);
-    setLoad(1);
-    intro(null);
-  });
-
-function intro(hero) {
-  const tl = gsap.timeline({
-    onStart: () => { if (!location.hash) { scrollTo(0, 0); lenis.scrollTo(0, { immediate: true, force: true }); } },
-    onComplete: () => {
-      if (!location.hash && scrollY !== 0) { scrollTo(0, 0); lenis.scrollTo(0, { immediate: true, force: true }); }
-      document.body.classList.remove('is-loading');
-      lenis.start();
-    },
-  });
-  tl.to('.loader__meta', { opacity: 0, duration: 0.4 }, 0.3)
-    .to('.loader', { opacity: 0, duration: 1.0, ease: 'power2.inOut' }, 0.5)
-    .set('.loader', { display: 'none' });
-  if (hero) {
-    const o = { v: 0 };
-    tl.to(o, { v: 1, duration: 3.2, ease: 'power3.out', onUpdate: () => hero.intro(o.v) }, 0.5);
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && header.classList.contains('open')) {
+    setMenu(false);
+    toggle.focus();
   }
-  tl.fromTo('.hero__cap--intro', { autoAlpha: 0, y: 30 }, { autoAlpha: 1, y: 0, duration: 1.6, ease: 'power3.out' }, 1.1)
-    .fromTo('.hero__logo img', { clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0% 0 0)', duration: 1.8, ease: 'power3.inOut' }, 1.0)
-    .from('.nav', { y: -30, autoAlpha: 0, duration: 1, ease: 'power3.out' }, 1.6)
-    .from('.hero__scroll', { autoAlpha: 0, duration: 1 }, 2);
+});
+header.addEventListener('focusout', e => {
+  if (!header.contains(e.relatedTarget)) setMenu(false);
+});
+const chapters = $$('#nav a').map(link => [link, $(link.hash)]);
+function updateHeader() {
+  header.classList.toggle('solid', scrollY > 45);
+  header.style.setProperty('--read',scrollY / Math.max(1,document.documentElement.scrollHeight - innerHeight));
+  chapters.forEach(([link, section]) => {
+    const box = section.getBoundingClientRect();
+    const point = innerHeight * .35;
+    if (box.top <= point && box.bottom > point) link.setAttribute('aria-current', 'location');
+    else link.removeAttribute('aria-current');
+  });
+}
+addEventListener('scroll', updateHeader, {passive:true});
+addEventListener('resize', updateHeader);
+updateHeader();
+
+function swipe(element, change) {
+  let start;
+  element.addEventListener('touchstart', e => {
+    start = e.touches.length === 1 ? e.touches[0] : null;
+  }, {passive:true});
+  element.addEventListener('touchend', e => {
+    if (!start) return;
+    const dx = e.changedTouches[0].clientX - start.clientX;
+    const dy = e.changedTouches[0].clientY - start.clientY;
+    if (Math.abs(dx) > Math.max(45, 1.5 * Math.abs(dy))) change(dx < 0 ? 1 : -1);
+    start = null;
+  });
+}
+function arrows(root, change) {
+  $('.prev', root).onclick = () => change(-1);
+  $('.next', root).onclick = () => change(1);
+  root.addEventListener('keydown', e => {
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      change(e.key === 'ArrowLeft' ? -1 : 1);
+    }
+  });
+}
+function count(root, index, length) {
+  $('.counter b', root).textContent = pad(index + 1);
+  $('.counter', root).style.setProperty('--progress', (index + 1) / length);
+}
+const overview = $('#overview');
+const slides = $$('.landscape img');
+const angles = $$('.angles button');
+let angle = 0;
+angles.forEach((button,i) => button.onclick = () => rotate(i - angle));
+function rotate(by) {
+  angle = (angle + by + slides.length) % slides.length;
+  slides.forEach((slide, i) => {
+    slide.classList.toggle('active', i === angle);
+    slide.setAttribute('aria-hidden', i !== angle);
+  });
+  angles.forEach((button,i) => button.setAttribute('aria-pressed',i === angle));
+  $('#angle-name').textContent = angles[angle].getAttribute('aria-label');
+}
+arrows(overview, rotate);
+swipe(overview, rotate);
+
+if (!reduced) {
+  gsap.from('.identity > *', {y:12, duration:.85, stagger:.08, ease:'power3.out'});
+  gsap.from('.landscape img', {scale:1.055, duration:1.9, ease:'power3.out'});
+  gsap.to('.landscape', {yPercent:16, ease:'none', scrollTrigger:{trigger:overview, start:'top top',end:'bottom top',scrub:true}});
 }
 
-/* ---------------- hero scroll ---------------- */
-const caps = $$('.hero__cap');
-ScrollTrigger.create({
-  trigger: '#hero',
-  start: 'top top',
-  end: 'bottom bottom',
-  onUpdate: (s) => {
-    const p = s.progress;
-    stage.scenes.hero?.setProgress(p);
-    if (document.body.classList.contains('is-loading')) return;
-    caps.forEach((c, i) => {
-      const a = +c.dataset.from, b = +c.dataset.to;
-      const v = i === 0
-        ? clamp01((b - p) / 0.05)
-        : Math.min(clamp01((p - a) / 0.04), clamp01((b - p) / 0.04));
-      gsap.set(c, { autoAlpha: v, y: (1 - v) * (p < (a + b) / 2 ? 40 : -40) });
+// Keep only visible, unpaused background clips running.
+const viewer = $('#viewer');
+const movie = $('#movie');
+const preview = $('img', viewer);
+const clips = $$('main video');
+const visible = new Set();
+const paused = new Set(reduced ? clips : []);
+function syncVideos() {
+  for (const video of clips) {
+    if (visible.has(video) && !paused.has(video) && !viewer.open && !document.hidden) {
+      video.play().catch(() => {});
+    } else video.pause();
+  }
+}
+const videoObserver = new IntersectionObserver(entries => {
+  for (const entry of entries) {
+    if (entry.isIntersecting && entry.intersectionRatio >= .18) visible.add(entry.target);
+    else visible.delete(entry.target);
+  }
+  syncVideos();
+}, {threshold:.18});
+for (const video of clips) {
+  videoObserver.observe(video);
+  const button = $('.playback', video.closest('.aero, .feature'));
+  const name = button.getAttribute('aria-label').replace('Play ', '');
+  function update() {
+    button.setAttribute('aria-label', (video.paused ? 'Play ' : 'Pause ') + name);
+    button.innerHTML = video.paused ? '<svg><use href="#play"/></svg>' : '<svg viewBox="0 0 24 24"><path stroke-width="3" d="M8 5v14m8-14v14"/></svg>';
+  }
+  update();
+  video.onplay = video.onpause = update;
+  button.onclick = () => {
+    if (video.paused) paused.delete(video);
+    else paused.add(video);
+    syncVideos();
+  };
+}
+document.addEventListener('visibilitychange', syncVideos);
+const loop = $('#loopVideo');
+$('#sound').onclick = e => {
+  loop.muted = !loop.muted;
+  e.currentTarget.textContent = loop.muted ? 'Sound on' : 'Sound off';
+  if (!loop.muted) {
+    paused.delete(loop);
+    syncVideos();
+  }
+};
+const aero = $('#aeroVideo');
+const modes = $$('.modes [data-start]');
+modes.forEach(button => button.onclick = () => {
+  aero.currentTime = Number(button.dataset.start) + .04;
+  paused.delete(aero);
+  syncVideos();
+});
+aero.ontimeupdate = () => {
+  modes.forEach((button, i) => {
+    const start = +button.dataset.start;
+    const end = +(modes[i+1]?.dataset.start || aero.duration);
+    button.setAttribute('aria-pressed', aero.currentTime >= start && aero.currentTime < end);
+    button.style.setProperty('--played', Math.max(0, Math.min(1,(aero.currentTime-start)/(end-start))));
+  });
+};
+
+function showMedia(type) {
+  movie.hidden = type !== 'film';
+  preview.hidden = type === 'film';
+  $('.controls', viewer).hidden = type !== 'gallery';
+  viewer.setAttribute('aria-label', {film:'Reveal film', gallery:'Gallery', graph:'Downforce chart'}[type]);
+  viewer.showModal();
+  syncMotion();
+  syncVideos();
+}
+viewer.onclose = () => {
+  movie.pause();
+  syncVideos();
+};
+$('.dismiss').onclick = () => viewer.close();
+viewer.onclick = e => { if (e.target === viewer) viewer.close(); };
+$$('[data-film]').forEach(button => button.onclick = () => {
+  showMedia('film');
+  movie.currentTime = 0;
+  movie.play().catch(() => {});
+});
+$('#graphOpen').onclick = () => {
+  preview.src = '/img/05-graph.webp';
+  preview.alt = 'Chart comparing downforce and speed in fan and low drag modes';
+  showMedia('graph');
+};
+
+function changePhoto(img, url, description) {
+  img.alt = description;
+  img.src = url;
+  if (!reduced) gsap.fromTo(img, {opacity:.45,scale:1.03}, {opacity:1,scale:1,duration:.65,ease:'power3.out',overwrite:true});
+}
+const parts = $$('.parts button');
+parts.forEach(button => button.onclick = () => {
+  if (button.getAttribute('aria-expanded') === 'true') {
+    button.setAttribute('aria-expanded', false);
+    button.nextElementSibling.hidden = true;
+    return;
+  }
+  parts.forEach(item => {
+    item.setAttribute('aria-expanded', item === button);
+    item.nextElementSibling.hidden = item !== button;
+  });
+  changePhoto($('#detailImage'), '/img/r' + button.dataset.shot + '.webp', button.textContent);
+});
+
+const sets = {
+  location: [[90,'Dry lake bed'],[91,'Mountain pass'],[92,'From above'],[95,'Night run'],[96,'Dusk'],[97,'Milky Way'],[98,'Open sky'],[99,'Starlight'],[94,'Lift'],['01-hero-easter-egg','In orbit']],
+  studio: [[87,'Front quarter'],[83,'Head on'],[86,'Doors raised'],[84,'Wing deployed'],[85,'Profile'],[88,'Rear quarter'],[81,'Tail lights'],[80,'Rear wing'],[89,'After dark'],[78,'Canopy']]
+};
+let series, current;
+const gallery = $('#gallery');
+const photo = $('.photo img');
+const photoUrl = (id, small = false) => typeof id === 'string' ? '/img/' + id + '.webp' : '/img/r' + id + (small ? '-sm' : '') + '.webp';
+function selectPhoto(index) {
+  current = (index + series.length) % series.length;
+  const [id, caption] = series[current];
+  $('.gallery-foot h3').textContent = caption;
+  count(gallery, current, series.length);
+  $$('.thumbnails button').forEach((button,i) => button.setAttribute('aria-pressed', i === current));
+  photo.style.objectFit = series === sets.studio || id === 92 || id === 94 ? 'contain' : 'cover';
+  changePhoto(photo, photoUrl(id), caption);
+  if (viewer.open) showLargePhoto();
+}
+function selectSet(name) {
+  series = sets[name];
+  $$('[data-series]').forEach(button => button.setAttribute('aria-pressed', button.dataset.series === name));
+  $('.thumbnails').replaceChildren(...series.map(([id,caption],i) => {
+    const button = document.createElement('button');
+    button.innerHTML = '<img loading="lazy" src="' + photoUrl(id,true) + '" alt="' + caption + '">';
+    button.onclick = () => selectPhoto(i);
+    return button;
+  }));
+  selectPhoto(0);
+}
+function showLargePhoto() {
+  preview.src = photo.src;
+  preview.alt = photo.alt;
+  $('.controls span',viewer).textContent = pad(current + 1) + ' / ' + pad(series.length) + '   ·   ' + photo.alt;
+}
+selectSet('location');
+$$('[data-series]').forEach(button => button.onclick = () => selectSet(button.dataset.series));
+$('.photo').onclick = () => {
+  showLargePhoto();
+  showMedia('gallery');
+};
+arrows(gallery, by => selectPhoto(current + by));
+swipe($('.photo'), by => selectPhoto(current + by));
+const advancePreview = by => { if (!$('.controls',viewer).hidden) selectPhoto(current + by); };
+arrows($('.controls',viewer), advancePreview);
+$('.dismiss').onkeydown = e => {
+  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') advancePreview(e.key === 'ArrowRight' ? 1 : -1);
+};
+swipe(preview, advancePreview);
+
+if (!reduced) {
+  $$('.feature .copy,.gallery-head,.design-info h2,.aero-heading').forEach(el => {
+    gsap.from(el, {y:36,opacity:0,duration:.85,ease:'power3.out',scrollTrigger:{trigger:el,start:'top 92%',once:true}});
+  });
+  gsap.fromTo('.cabin img',{scale:1.12},{scale:1,ease:'none',scrollTrigger:{trigger:'.cabin',start:'top bottom',end:'bottom top',scrub:true}});
+}
+
+// The two stages share a single renderer. Keep a photograph in each frame until ready.
+const motion = $('.motion');
+const studio = $('#studio');
+const space = $('#studio-space');
+const status = $('.studio-status');
+const canvas = document.createElement('canvas');
+canvas.setAttribute('aria-hidden','true');
+let stagePromise, stage, active, mode = 'inspect';
+const ready = new Set();
+function getStage() {
+  stagePromise ??= import('./stage.js').then(({createStage}) => {
+    if (!canvas.getContext('webgl2', {antialias:innerWidth>768, powerPreference:'high-performance'})) throw new Error('WebGL 2 unavailable');
+    stage = createStage(canvas);
+    stage.start();
+    return stage;
+  });
+  return stagePromise;
+}
+function showStage() {
+  const next = active === 'studio' ? mode : active;
+  const name = ready.has(next) ? next : null;
+  if (!stage) return;
+  if (name) {
+    const parent = name === 'hero' ? $('#motion-space') : space;
+    if (canvas.parentNode !== parent) parent.append(canvas);
+  }
+  stage.setActive(name);
+}
+// Drive both the live model and the photo fallback from the same chapter selection.
+const chapterButtons = $$('.chapters button');
+const scrubber = $('#motion-time');
+const motionPlay = $('#motion-play');
+const still = $('#motion-space img');
+const duration = 18;
+let hero, animation, selected = -1, wantsPlayback = !reduced, onScreen = false;
+const formatTime = seconds => '0:' + pad(Math.floor(seconds));
+
+function setChapter(index) {
+  if (selected === index) return;
+  selected = index;
+  const {title, copy, still: photoID} = chapterButtons[index].dataset;
+  chapterButtons.forEach((button,i) => button.setAttribute('aria-pressed', i === index));
+  $('#motion-title').textContent = title;
+  $('#motion-copy').textContent = copy;
+  still.src = '/img/r' + photoID + '.webp';
+  still.alt = title;
+  if (!reduced && onScreen) {
+    gsap.fromTo('#motion-title,#motion-copy',{y:8,opacity:.65},{y:0,opacity:1,duration:.32,overwrite:true});
+  }
+}
+function drawMotion(progress, seekFrame = false) {
+  hero?.setProgress(progress, seekFrame);
+  setChapter(progress < .4 ? 0 : progress < .7 ? 1 : 2);
+  const elapsed = formatTime(progress * duration);
+  scrubber.value = Math.round(progress * 1000);
+  scrubber.style.setProperty('--played', progress * 100 + '%');
+  scrubber.setAttribute('aria-valuetext', elapsed + ' of 0:18, ' + chapterButtons[selected].dataset.title);
+  $('.timecode').textContent = elapsed + ' / 0:18';
+}
+function syncMotion() {
+  if (!animation) return;
+  const play = wantsPlayback && onScreen && !document.hidden && !viewer.open;
+  animation.paused(!play);
+  hero.setPlaying(play);
+  const ended = animation.progress() === 1;
+  motionPlay.setAttribute('aria-label', (ended ? 'Replay' : play ? 'Pause' : 'Play') + ' animation');
+  $('use',motionPlay).setAttribute('href', ended ? '#reset' : play ? '#pause' : '#play');
+}
+function seek(progress) {
+  wantsPlayback = false;
+  animation?.progress(progress, true);
+  drawMotion(progress, true);
+  syncMotion();
+}
+chapterButtons.forEach((button,i) => {
+  button.onclick = () => seek(+button.dataset.pose);
+  button.onkeydown = e => {
+    if (!['ArrowLeft','ArrowRight'].includes(e.key)) return;
+    e.preventDefault();
+    const next = chapterButtons[(i + (e.key === 'ArrowRight' ? 1 : -1) + chapterButtons.length) % chapterButtons.length];
+    next.focus({preventScroll:true});
+    next.click();
+  };
+});
+scrubber.oninput = () => seek(scrubber.valueAsNumber / 1000);
+scrubber.onkeydown = e => {
+  if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+  e.preventDefault();
+  const step = (e.key === 'ArrowRight' ? 1 : -1) / duration;
+  seek(Math.max(0, Math.min(1, animation.progress() + step)));
+};
+motionPlay.onclick = () => {
+  if (animation.progress() === 1) animation.progress(0);
+  wantsPlayback = !wantsPlayback;
+  syncMotion();
+};
+document.addEventListener('visibilitychange',syncMotion);
+viewer.addEventListener('close', syncMotion);
+new IntersectionObserver(([entry]) => {
+  onScreen = entry.intersectionRatio >= .5;
+  syncMotion();
+}, {threshold:.5}).observe(motion);
+setChapter(0);
+async function initMotion() {
+  try {
+    hero = await (await getStage()).loadHero();
+    const cursor = {progress:0};
+    animation = gsap.to(cursor, {
+      progress:1, duration, ease:'none', paused:true,
+      onUpdate:() => drawMotion(cursor.progress),
+      onComplete:() => { wantsPlayback = false; syncMotion(); },
     });
-    $('.hero__scroll').style.opacity = p > 0.02 ? 0 : 1;
-  },
-});
-/* ---------------- film ---------------- */
-const teaser = $('#filmTeaser');
-const filmTl = gsap.timeline({ scrollTrigger: { trigger: '#film', start: 'top top', end: 'bottom bottom', scrub: true } });
-filmTl
-  .fromTo('#filmFrame', { clipPath: 'inset(22% 26% 22% 26% round 4px)' }, { clipPath: 'inset(0% 0% 0% 0% round 0px)', ease: 'none', duration: 0.6 })
-  .fromTo('.film__video', { scale: 1.18 }, { scale: 1, ease: 'none', duration: 0.6 }, 0)
-  .fromTo('.film__title', { y: 60, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: 0.3 }, 0.25)
-  .to({}, { duration: 0.4 });
-ScrollTrigger.create({
-  trigger: '#film', start: 'top bottom', end: 'bottom top',
-  onToggle: (s) => (s.isActive ? teaser.play().catch(() => {}) : teaser.pause()),
-});
-
-const modal = $('#filmModal');
-const full = $('#filmFull');
-function openFilm() {
-  modal.classList.add('is-open');
-  modal.setAttribute('aria-hidden', 'false');
-  lenis.stop();
-  full.currentTime = 0;
-  full.play().catch(() => {});
+    ready.add('hero');
+    $('.timeline-track').hidden = false;
+    if (!wantsPlayback) seek(+chapterButtons[selected].dataset.pose);
+    showStage();
+    syncMotion();
+  } catch (error) {
+    console.warn('Using performance photography.',error);
+  }
 }
-function closeFilm() {
-  if (!modal.classList.contains('is-open')) return;
-  modal.classList.remove('is-open');
-  modal.setAttribute('aria-hidden', 'true');
-  full.pause();
-  lenis.start();
+function setupScan() {
+  const slider = $('#scan input');
+  const labels = ['Front lights','Front suspension','Carbon cabin cell','Pressure vessel','Wing and thrusters'];
+  slider.oninput = () => {
+    const amount = slider.valueAsNumber;
+    $('#scanName').textContent = labels[[20,45,68,86,101].findIndex(end => amount < end)];
+    stage.scenes.xray.setProgress(.08 + amount * .0084);
+  };
+  slider.oninput();
 }
-$('#filmPlay').addEventListener('click', openFilm);
-$('#filmPlay2').addEventListener('click', openFilm);
-$('#filmClose').addEventListener('click', closeFilm);
-
-/* ---------------- aero modes ---------------- */
-const aeroV = $('#aeroVideo');
-const segs = $$('.seg');
-ScrollTrigger.create({
-  trigger: '.aero__stage', start: 'top 70%', end: 'bottom top',
-  onToggle: (s) => (s.isActive ? aeroV.play().catch(() => {}) : aeroV.pause()),
-});
-segs.forEach((m) => m.addEventListener('click', () => { aeroV.currentTime = +m.dataset.t + 0.05; aeroV.play().catch(() => {}); }));
-gsap.ticker.add(() => {
-  if (aeroV.paused) return;
-  const t = aeroV.currentTime;
-  segs.forEach((m) => {
-    const a = +m.dataset.t, b = +m.dataset.end;
-    const on = t >= a && t < b;
-    m.classList.toggle('is-active', on);
-    m.setAttribute('aria-selected', String(on));
-    m.querySelector('i').style.transform = `scaleX(${t >= b ? 1 : on ? (t - a) / (b - a) : 0})`;
-  });
-});
-gsap.from('.aero__top > *', { scrollTrigger: { trigger: '.aero__stage', start: 'top 60%' }, y: 50, autoAlpha: 0, duration: 1.3, stagger: 0.08, ease: 'power3.out' });
-gsap.from('.seg', { scrollTrigger: { trigger: '.aero__stage', start: 'top 40%' }, y: 30, autoAlpha: 0, duration: 1.1, stagger: 0.1, ease: 'power3.out' });
-gsap.fromTo('.aero__video', { scale: 1.12 }, { scale: 1, ease: 'none', scrollTrigger: { trigger: '.aero__stage', start: 'top bottom', end: 'top top', scrub: true } });
-
-/* ---------------- image reveals + parallax ---------------- */
-$$('.reveal-img').forEach((fig) => {
-  gsap.to(fig, { clipPath: 'inset(0% 0 0 0)', duration: 1.6, ease: 'expo.inOut', scrollTrigger: { trigger: fig, start: 'top 85%' } });
-  const img = fig.querySelector('img');
-  if (img && !reduced) gsap.fromTo(img, { yPercent: -8 }, { yPercent: 0, ease: 'none', scrollTrigger: { trigger: fig, start: 'top bottom', end: 'bottom top', scrub: true } });
-});
-$$('.detail__text').forEach((t) => {
-  gsap.from(t.children, { scrollTrigger: { trigger: t, start: 'top 80%' }, y: 40, autoAlpha: 0, duration: 1.2, stagger: 0.07, ease: 'power3.out' });
-});
-$$('.section-head, .film__title h2, .cabin__cap').forEach((h) => {
-  gsap.from(h.children, { scrollTrigger: { trigger: h, start: 'top 80%' }, y: 50, autoAlpha: 0, duration: 1.3, stagger: 0.08, ease: 'power3.out' });
-});
-gsap.fromTo('.cabin__img img', { yPercent: -10 }, { yPercent: 0, ease: 'none', scrollTrigger: { trigger: '.cabin', start: 'top bottom', end: 'bottom top', scrub: true } });
-gsap.from('.cabin__strip img', { scrollTrigger: { trigger: '.cabin__strip', start: 'top 85%' }, y: 60, autoAlpha: 0, duration: 1.2, stagger: 0.08, ease: 'power3.out' });
-
-/* ---------------- xray ---------------- */
-const xrayItems = $$('#xrayList li');
-const xrayPct = $('#xrayPct');
-ScrollTrigger.create({
-  trigger: '#xray', start: 'top top', end: 'bottom bottom',
-  onUpdate: (s) => stage.scenes.xray?.setProgress(s.progress),
-});
-gsap.fromTo('.xray__sticky > *', { autoAlpha: 1, y: 0 }, { autoAlpha: 0, y: -30, ease: 'power1.in', stagger: 0.03, scrollTrigger: { trigger: '#xray', start: 'bottom 135%', end: 'bottom 95%', scrub: true } });
-gsap.from('.xray__sticky > *', { autoAlpha: 0, y: 30, stagger: 0.05, duration: 1.1, ease: 'power3.out', scrollTrigger: { trigger: '#xray', start: 'top 55%' } });
-gsap.from('.inspect__ui > *', { autoAlpha: 0, y: 30, stagger: 0.08, duration: 1.2, ease: 'power3.out', scrollTrigger: { trigger: '#inspect', start: 'top 35%' } });
-gsap.ticker.add(() => {
-  const x = stage.scenes.xray;
-  if (!x) return;
-  const s = x.scan();
-  xrayPct.textContent = Math.round(s * 100) + '%';
-  xrayItems.forEach((li, i) => {
-    const a = +li.dataset.x, b = xrayItems[i + 1] ? +xrayItems[i + 1].dataset.x : 1.01;
-    li.classList.toggle('is-on', s > 0.001 && s >= a && s < b);
-  });
-});
-
-/* ---------------- inspect ---------------- */
-function setupInspect(ins) {
-  const wrap = $('#inspectViews');
-  // OrbitControls listens on the whole section and captures the pointer on press,
-  // which would swallow the button click. Keep UI presses away from it.
-  $$('.inspect__views, .inspect__head').forEach((el) => el.addEventListener('pointerdown', (e) => e.stopPropagation()));
-  ins.views.forEach((v, i) => {
-    const b = document.createElement('button');
-    b.className = 'view-btn' + (i === 0 ? ' is-active' : '');
-    b.textContent = v.label;
-    b.addEventListener('click', () => {
-      $$('.view-btn', wrap).forEach((x) => x.classList.remove('is-active'));
-      b.classList.add('is-active');
-      ins.go(i);
+async function switchMode(next) {
+  if (next === 'xray' && !ready.has(next)) {
+    const button = $('[data-mode=xray]');
+    button.disabled = true;
+    button.textContent = 'Loading…';
+    try {
+      await stage.loadXray();
+      ready.add('xray');
+      setupScan();
+    } catch {
+      button.textContent = 'Retry X-ray';
+      button.disabled = false;
+      return;
+    }
+    button.textContent = 'X-ray';
+    button.disabled = false;
+  }
+  mode = next;
+  stage.scenes.inspect.controls.enabled = next === 'inspect';
+  space.tabIndex = next === 'inspect' ? 0 : -1;
+  space.style.cursor = next === 'inspect' ? '' : 'default';
+  space.style.touchAction = 'pan-y pinch-zoom';
+  $$('[data-mode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === next));
+  $('#exterior').hidden = next !== 'inspect';
+  $('#scan').hidden = next !== 'xray';
+  showStage();
+}
+async function initStudio() {
+  try {
+    const model = await (await getStage()).loadInspect(space);
+    ready.add('inspect');
+    status.hidden = true;
+    $('.studio-head .switch').hidden = false;
+    $('#exterior').hidden = false;
+    $$('[data-mode]').forEach(button => button.onclick = () => switchMode(button.dataset.mode));
+    const paints = $$('.paints button');
+    paints.forEach(button => button.onclick = () => {
+      paints.forEach(b => b.setAttribute('aria-pressed', b === button));
+      $('#paintName').textContent = button.getAttribute('aria-label');
+      model.paint(button.style.getPropertyValue('--paint'));
     });
-    wrap.appendChild(b);
-  });
-  ins.controls.addEventListener('start', () => $$('.view-btn', wrap).forEach((x) => x.classList.remove('is-active')));
-  pickScene();
+    function highlight(index) {
+      $$('.views button').forEach((b,i) => b.setAttribute('aria-pressed',i === index));
+    }
+    model.views.forEach(({label},i) => {
+      const button = document.createElement('button');
+      button.textContent = label;
+      button.onclick = () => { highlight(i); model.go(i); zoom(0); };
+      $('.views').append(button);
+    });
+    highlight(0);
+    space.tabIndex = 0;
+    space.setAttribute('role','group');
+    space.setAttribute('aria-label','Rotate Roadster with the arrow keys');
+    space.onkeydown = e => {
+      if (!['ArrowRight','ArrowLeft','ArrowDown','ArrowUp'].includes(e.key)) return;
+      e.preventDefault();
+      model.orbit(e.key);
+      highlight(-1);
+    };
+    function zoom(by) {
+      const level = model.zoom(by);
+      $('#zoom-in').disabled = level === 3;
+      $('#zoom-out').disabled = level === -1;
+    }
+    $('#zoom-in').onclick = () => zoom(1);
+    $('#zoom-out').onclick = () => zoom(-1);
+    $('#reset-camera').onclick = () => {
+      model.go(0);
+      highlight(0);
+      zoom(0);
+    };
+    zoom(0);
+    model.controls.addEventListener('start', () => highlight(-1));
+    showStage();
+  } catch (error) {
+    console.warn('Using studio photography.',error);
+    status.innerHTML = '3D unavailable on this device. <a href="#gallery">View studio photos →</a>';
+    $('a',status).onclick = () => selectSet('studio');
+  }
 }
 
-/* ---------------- studio flipbook ---------------- */
-const frames = $$('#studioFrames img');
-const ticks = $('#studioTicks');
-frames.forEach(() => ticks.appendChild(document.createElement('i')));
-const tickEls = $$('i', ticks);
-let lastIdx = -1;
-ScrollTrigger.create({
-  trigger: '#studio', start: 'top top', end: 'bottom bottom',
-  onUpdate: (s) => {
-    const idx = Math.min(frames.length - 1, Math.floor(s.progress * frames.length));
-    if (idx === lastIdx) return;
-    lastIdx = idx;
-    frames.forEach((f, i) => f.classList.toggle('is-on', i === idx));
-    tickEls.forEach((t, i) => t.classList.toggle('is-on', i <= idx));
-    $('#studioIdx').textContent = String(idx + 1).padStart(2, '0');
-  },
+const preload = new IntersectionObserver(entries => {
+  for (const {isIntersecting,target} of entries) {
+    if (!isIntersecting) continue;
+    preload.unobserve(target);
+    if (target === studio) initStudio();
+    else initMotion();
+  }
+}, {rootMargin:'450px 0px'});
+const visibility = new IntersectionObserver(entries => {
+  for (const {isIntersecting,target} of entries) {
+    const scene = target === studio ? 'studio' : 'hero';
+    if (isIntersecting) active = scene;
+    else if (active === scene) active = null;
+  }
+  showStage();
 });
-frames[0].classList.add('is-on');
-tickEls[0].classList.add('is-on');
-
-/* ---------------- gravity ---------------- */
-const loopV = $('#loopVideo');
-ScrollTrigger.create({
-  trigger: '.gravity__video', start: 'top 80%', end: 'bottom top',
-  onToggle: (s) => (s.isActive ? loopV.play().catch(() => {}) : loopV.pause()),
-});
-$('#loopSound').addEventListener('click', (e) => {
-  loopV.muted = !loopV.muted;
-  e.currentTarget.classList.toggle('is-sound', !loopV.muted);
-  $('#loopSoundLabel').textContent = loopV.muted ? 'Sound on' : 'Sound off';
-  if (!loopV.muted) loopV.play().catch(() => {});
-});
-gsap.from('.gravity__copy > *', { scrollTrigger: { trigger: '.gravity__copy', start: 'top 85%' }, y: 60, autoAlpha: 0, duration: 1.4, stagger: 0.1, ease: 'power3.out' });
-
-/* ---------------- world horizontal ---------------- */
-const track = $('#worldTrack');
-const worldTween = gsap.to(track, {
-  x: () => -(track.scrollWidth - innerWidth),
-  ease: 'none',
-  scrollTrigger: { trigger: '#world', start: 'top top', end: () => '+=' + (track.scrollWidth - innerWidth), pin: '.world__sticky', scrub: 0.6, invalidateOnRefresh: true },
-});
-$$('.wcard img').forEach((img) => {
-  gsap.fromTo(img, { scale: 1.15 }, { scale: 1, ease: 'none', scrollTrigger: { trigger: img, containerAnimation: worldTween, start: 'left right', end: 'right left', scrub: true } });
-});
-
-/* ---------------- orbit + reserve: one continuous ending ---------------- */
-// orbit: pull back from the close-up, raise the headline, then dissolve to black
-const orbitTl = gsap.timeline({ scrollTrigger: { trigger: '#orbit', start: 'top top', end: 'bottom bottom', scrub: 0.8 } });
-orbitTl
-  .fromTo('.orbit__bg', { scale: 1.45, filter: 'brightness(0.35)' }, { scale: 1, filter: 'brightness(1)', ease: 'power2.out', duration: 0.55 }, 0)
-  .fromTo('.orbit__eyebrow', { autoAlpha: 0, y: 20 }, { autoAlpha: 1, y: 0, duration: 0.1 }, 0.12)
-  .fromTo('.orbit__copy .line > span', { yPercent: 110 }, { yPercent: 0, ease: 'power3.out', duration: 0.22, stagger: 0.06 }, 0.15)
-  .fromTo('.orbit__body', { autoAlpha: 0, y: 24 }, { autoAlpha: 1, y: 0, duration: 0.12 }, 0.32)
-  .to('.orbit__copy', { y: -60, autoAlpha: 0, ease: 'power2.in', duration: 0.18 }, 0.72)
-  .to('.orbit__bg', { scale: 0.92, ease: 'power1.in', duration: 0.28 }, 0.72)
-  .to('.orbit__black', { opacity: 1, ease: 'none', duration: 0.2 }, 0.8);
-// gentle drift so the frame is never fully still
-gsap.to('.orbit__bg img', { rotate: 1.2, duration: 18, ease: 'sine.inOut', yoyo: true, repeat: -1 });
-
-// reserve: the light beam ignites out of black, the wordmark wipes in, CTAs settle
-const resTl = gsap.timeline({ scrollTrigger: { trigger: '#reserve', start: 'top top', end: 'bottom bottom', scrub: 0.8 } });
-resTl
-  .fromTo('.reserve__bg', { autoAlpha: 0, scale: 1.18, filter: 'brightness(0.2) contrast(1.2)' }, { autoAlpha: 0.85, scale: 1, filter: 'brightness(1) contrast(1)', ease: 'power2.out', duration: 0.45 }, 0)
-  .fromTo('.reserve__eyebrow', { autoAlpha: 0, y: 16 }, { autoAlpha: 1, y: 0, duration: 0.1 }, 0.3)
-  .fromTo('.reserve__logo', { clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0% 0 0)', ease: 'power2.inOut', duration: 0.3 }, 0.32)
-  .fromTo('.reserve__tag', { autoAlpha: 0, y: 20 }, { autoAlpha: 1, y: 0, duration: 0.12 }, 0.55)
-  .fromTo('.reserve__ctas', { autoAlpha: 0, y: 24 }, { autoAlpha: 1, y: 0, duration: 0.14 }, 0.62)
-  .to({}, { duration: 0.24 });
-gsap.from('.footer__inner > *', { scrollTrigger: { trigger: '.footer', start: 'top 95%' }, y: 20, autoAlpha: 0, duration: 1, stagger: 0.08, ease: 'power3.out' });
-
-addEventListener('load', () => {
-  // browsers may restore an old position after load; the intro always starts at the top
-  if (!location.hash && document.body.classList.contains('is-loading')) lenis.scrollTo(0, { immediate: true, force: true });
-  ScrollTrigger.refresh();
-});
+for (const section of [motion,studio]) {
+  preload.observe(section);
+  visibility.observe(section);
+}
